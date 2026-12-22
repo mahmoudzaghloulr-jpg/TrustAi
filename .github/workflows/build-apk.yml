@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,6 +28,10 @@ jobs:
         with:
           channel: stable
 
+      - name: Generate Android files
+        working-directory: flutter_app
+        run: flutter create --platforms=android --org com.trustai .
+
       - name: Install dependencies
         working-directory: flutter_app
         run: flutter pub get
@@ -38,3 +45,4 @@ jobs:
         with:
           name: TrustAi-APK
           path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
