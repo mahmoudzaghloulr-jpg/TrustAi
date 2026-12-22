@@ -1,0 +1,53 @@
+name: Build TrustAi APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Find and extract project ZIP
+        run: |
+          mkdir extracted
+          ARCHIVE="TrustAi_GitHub_Files_FIXED.zip"
+
+          if [ ! -f "$ARCHIVE" ]; then
+            ARCHIVE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          fi
+
+          if [ -z "$ARCHIVE" ]; then
+            echo "Project ZIP not found"
+            exit 1
+          fi
+
+          unzip -q "$ARCHIVE" -d extracted
+          APP_DIR=$(find extracted -type f -name pubspec.yaml -path "*/flutter_app/*" | head -n 1 | xargs dirname)
+          echo "APP_DIR=$APP_DIR" >> $GITHUB_ENV
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build APK
+        run: |
+          cd "$APP_DIR"
+          flutter create --platforms=android --org com.trustai .
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrustAi-APK
+          path: extracted/**/build/app/outputs/flutter-apk/app-release.apk
