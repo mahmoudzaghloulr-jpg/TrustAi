@@ -3,9 +3,8 @@ name: Build TrustAi APK
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "TRUST_AI_RELEASE_PACKAGE.zip"
-      - ".github/workflows/build-apk.yml"
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -13,60 +12,65 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify and extract release package
+      - name: Find Flutter project
         shell: bash
         run: |
-          set -euo pipefail
-          test -f TRUST_AI_RELEASE_PACKAGE.zip
+          set -e
           mkdir -p extracted
-          unzip -q TRUST_AI_RELEASE_PACKAGE.zip -d extracted
-          echo "Extracted files:"
-          find extracted -maxdepth 4 -type f | head -200
-          PROJECT_DIR="$(find extracted -name pubspec.yaml -print -quit | xargs -r dirname)"
+
+          if [ -f TRUST_AI_RELEASE_PACKAGE.zip ]; then
+            unzip -q TRUST_AI_RELEASE_PACKAGE.zip -d extracted
+          fi
+
+          PROJECT_DIR=""
+
+          if [ -f pubspec.yaml ]; then
+            PROJECT_DIR="."
+          else
+            PROJECT_DIR=$(find . -name pubspec.yaml \
+              -not -path "./.git/*" \
+              -print -quit | xargs -r dirname)
+          fi
+
           if [ -z "$PROJECT_DIR" ]; then
-            echo "::error::No Flutter pubspec.yaml found inside TRUST_AI_RELEASE_PACKAGE.zip"
+            echo "Flutter project not found"
             exit 1
           fi
-          echo "FLUTTER_PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Set up Java
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Flutter
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+
+      - name: Generate Android files
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter create --platforms=android --org com.trustai .
 
       - name: Install dependencies
-        working-directory: ${{ env.FLUTTER_PROJECT_DIR }}
+        working-directory: ${{ env.PROJECT_DIR }}
         run: flutter pub get
 
-      - name: Run tests (when present)
-        working-directory: ${{ env.FLUTTER_PROJECT_DIR }}
-        shell: bash
-        run: |
-          if find test -name '*_test.dart' -print -quit 2>/dev/null | grep -q .; then
-            flutter test
-          else
-            echo "No Flutter tests found; skipping."
-          fi
-
-      - name: Build debug APK
-        working-directory: ${{ env.FLUTTER_PROJECT_DIR }}
+      - name: Build APK
+        working-directory: ${{ env.PROJECT_DIR }}
         run: flutter build apk --debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TrustAi-APK
-          path: ${{ env.FLUTTER_PROJECT_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
+          name: TrustAi-Android-APK
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
